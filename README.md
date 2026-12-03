@@ -115,6 +115,7 @@ codex plugin add bjj-batch-setup@bjj-agent-skills
 
 | Skill | 说明 | 触发方式 |
 |-------|------|----------|
+| `create:project-init` | 项目配置契约：非敏感 key、endpoint 进随仓库提交的 `.env` 系列，敏感值进不提交的 `.env.secret`（`.env.local` 与 `.env.secret` 各带提交的 example），应用名、外部链接等进统一配置文件；初始化项目时按它建出 | 自动 |
 | `create:skill-authoring` | Skill 编写规范：分规范型与教程型，只写 agent 推不出来的内容，定原则与边界、细节交给 agent | 自动 |
 
 ### `bjj-setup-agent` — 安装 agent 的开发工作方式

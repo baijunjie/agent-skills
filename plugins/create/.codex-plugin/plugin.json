@@ -1,17 +1,17 @@
 {
   "name": "create",
-  "version": "0.2.4",
-  "description": "创建类规范：agent skill 编写（只写 agent 推不出来的规则，定原则与边界、细节交给 agent）",
+  "version": "0.3.0",
+  "description": "创建类规范：agent skill 编写（只写 agent 推不出来的规则，定原则与边界、细节交给 agent）与项目配置值的存放契约（.env 系列、.env.secret 与统一配置文件）",
   "author": { "name": "BaiJunjie" },
   "repository": "https://github.com/baijunjie/agent-skills",
   "skills": "./skills/",
   "interface": {
     "displayName": "Create",
-    "shortDescription": "创建 agent skill 的规范",
-    "longDescription": "提供 agent skill 的编写规范：只写 agent 推不出来的规则，定处理原则与边界、细节交给 agent，不逐条规定情形。",
+    "shortDescription": "创建 agent skill 与项目配置的规范",
+    "longDescription": "提供 agent skill 的编写规范：只写 agent 推不出来的规则，定处理原则与边界、细节交给 agent，不逐条规定情形；以及项目配置值的存放契约：非敏感值进随仓库提交的 .env 系列，敏感值进不提交的 .env.secret，可替换内容进统一配置文件。",
     "developerName": "BaiJunjie",
     "category": "Productivity",
     "capabilities": ["Read", "Write"],
-    "defaultPrompt": ["检查或编写一个 agent skill。"]
+    "defaultPrompt": ["检查或编写一个 agent skill。", "按配置契约初始化这个项目的 .env 与配置文件。"]
   }
 }

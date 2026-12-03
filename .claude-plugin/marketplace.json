@@ -18,7 +18,7 @@
     },
     {
       "name": "create",
-      "description": "创建类规范：agent skill 编写（只写 agent 推不出来的规则，定原则与边界、细节交给 agent）",
+      "description": "创建类规范：agent skill 编写（只写 agent 推不出来的规则，定原则与边界、细节交给 agent）与项目配置值的存放契约（.env 系列、.env.secret 与统一配置文件）",
       "author": {
         "name": "BaiJunjie"
       },
