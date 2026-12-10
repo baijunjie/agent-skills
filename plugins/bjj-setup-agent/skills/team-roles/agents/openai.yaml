@@ -1,0 +1,6 @@
+interface:
+  display_name: "Agent Team Roles Setup"
+  short_description: "安装团队角色、决策出处代号规则与提交、推送时的角色闸门"
+  default_prompt: "Use $bjj-setup-agent:team-roles to install team roles and the decision source gate."
+policy:
+  allow_implicit_invocation: false

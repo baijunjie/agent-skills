@@ -1604,14 +1604,19 @@ fresh_clone() {
   HOOKS=$C/.git/hooks
 }
 
+# reference-transaction 直接是闸门入口；pre-push 是共用的分派入口，闸门入口在 pre-push.d/revert-gate。
 expect_installed() {
   [ -x "$HOOKS/reference-transaction" ] && [ -x "$HOOKS/pre-push" ] || fail "hook 入口没装上"
-  grep -q '^# revert-gate hook entry' "$HOOKS/pre-push" || fail "pre-push 不是闸门入口"
+  grep -q '^# revert-gate hook entry' "$HOOKS/reference-transaction" || fail "reference-transaction 不是闸门入口"
+  grep -q '^# githooks dispatcher entry' "$HOOKS/pre-push" || fail "pre-push 不是分派入口"
+  [ -f "$HOOKS/pre-push.d/revert-gate" ] || fail "pre-push.d/revert-gate 没装上"
+  cmp -s "$HOOKS/pre-push.d/revert-gate" "$C/.githooks/hook.sh" || fail "pre-push.d/revert-gate 与 hook.sh 不同"
 }
 
 expect_nothing_written() {
   [ ! -e "$HOOKS/reference-transaction" ] || fail "不应写 reference-transaction"
   [ ! -e "$HOOKS/pre-push" ] || fail "不应写 pre-push"
+  [ ! -e "$HOOKS/pre-push.d" ] || fail "不应建 pre-push.d"
   expect_eq "$(git -C "$C" config --get-all revert-gate.branch || true)" "" "revert-gate.branch 不应写入"
 }
 
@@ -1730,9 +1735,41 @@ case_install_existing_prepush_atomic() {
   orig=$(cat "$HOOKS/pre-push")
   try run_at "$C" sh .githooks/install.sh
   expect_rc 1 "已有非闸门 pre-push"
+  expect_out "已存在且不是闸门入口"
   expect_eq "$(cat "$HOOKS/pre-push")" "$orig" "原 pre-push 不应被覆盖"
   [ ! -e "$HOOKS/reference-transaction" ] || fail "reference-transaction 不应装上（应原子失败）"
+  [ ! -e "$HOOKS/pre-push.d" ] || fail "pre-push.d 不应建（应原子失败）"
   expect_eq "$(git -C "$C" config --get-all revert-gate.branch || true)" "" "revert-gate.branch 不应写入"
+}
+
+register install_upgrade_direct_entry
+case_install_upgrade_direct_entry() {
+  # 旧布局（pre-push 直接是闸门入口）上重装：pre-push 换成分派入口，闸门入口挪进 pre-push.d/revert-gate
+  fresh_clone
+  mkdir -p "$HOOKS"
+  cp "$C/.githooks/hook.sh" "$HOOKS/pre-push"
+  cp "$C/.githooks/hook.sh" "$HOOKS/reference-transaction"
+  chmod +x "$HOOKS/pre-push" "$HOOKS/reference-transaction"
+  try run_at "$C" sh .githooks/install.sh
+  expect_rc 0 "旧布局上重装"
+  expect_installed
+  expect_eq "$(ls "$HOOKS/pre-push.d")" revert-gate "pre-push.d 里只有回退闸门的入口"
+  try run_at "$C" sh .githooks/install.sh
+  expect_rc 0 "再装一次"
+  expect_installed
+}
+
+register install_keeps_other_entries
+case_install_keeps_other_entries() {
+  # pre-push 已是分派入口（别的闸门装的）：不算冲突，别的入口原样保留
+  fresh_clone
+  mkdir -p "$HOOKS/pre-push.d"
+  printf '#!/bin/sh\n# githooks dispatcher entry\nexit 0\n' >"$HOOKS/pre-push"
+  printf '#!/bin/sh\nexit 0\n' >"$HOOKS/pre-push.d/other-gate"
+  try run_at "$C" sh .githooks/install.sh
+  expect_rc 0 "已有分派入口"
+  expect_installed
+  expect_eq "$(cat "$HOOKS/pre-push.d/other-gate")" $'#!/bin/sh\nexit 0' "别的入口原样保留"
 }
 
 register install_hookspath_set
@@ -1758,12 +1795,12 @@ case_install_injected_hookspath() {
   expect_rc 0 "GIT_CONFIG_COUNT 注入 core.hooksPath"
   expect_installed
   expect_eq "$(gate_branches)" "main " revert-gate.branch
-  rm "$HOOKS/reference-transaction" "$HOOKS/pre-push"
+  rm -r "$HOOKS/reference-transaction" "$HOOKS/pre-push" "$HOOKS/pre-push.d"
   try run_at "$C" env GIT_CONFIG_PARAMETERS="'core.hooksPath'='$D/dispatch'" sh .githooks/install.sh --pr-only
   expect_rc 0 "-c 注入 core.hooksPath"
   expect_installed
   # 配置文件里设了的仍算接管，报的是配置文件里的值
-  rm "$HOOKS/reference-transaction" "$HOOKS/pre-push"
+  rm -r "$HOOKS/reference-transaction" "$HOOKS/pre-push" "$HOOKS/pre-push.d"
   git -C "$C" config --unset-all revert-gate.branch
   git -C "$C" config core.hooksPath .husky
   try run_at "$C" "${inject[@]}" sh .githooks/install.sh

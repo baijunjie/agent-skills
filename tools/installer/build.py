@@ -319,6 +319,7 @@ INSTALLERS = {
     "agent-gallery": ("project", {"extra_env": RENDER_AGENT}),
     "agent-unit-test": ("project", {"extra_env": RENDER_AGENT}),
     "agent-workflow": ("project", {}),
+    "agent-team-roles": ("project", {}),
     "git-commit": ("project-user", {}),
     "git-find-issues": ("project-user", {}),
     # 模板里的占位符本身就是 {{PR_BASE}}，经变量输出以绕开语法检查。

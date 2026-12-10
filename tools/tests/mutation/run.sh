@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# 回退闸门的变异测试：把每处关键判据逐个改坏，确认指定的 gate 用例会 FAIL。
+# 闸门的变异测试：把每处关键判据逐个改坏，确认指定的用例会 FAIL——回退闸门对 gate 套件（teeth_*），
+# 团队角色闸门对 roles 套件（teeth_roles_*）。
 #   bash tools/tests/mutation/run.sh [-v] [<用例名>...]
-# 不认 GATE_TEMPLATE_DIR：锚点钉死在仓库这份闸门的字面文本上，指向别处会逐条报「出现 0 次」。
+# 不认 GATE_TEMPLATE_DIR / ROLES_TEMPLATE_DIR：锚点钉死在仓库这份闸门的字面文本上，指向别处会逐条报「出现 0 次」。
 #
 # 它回答的是 gate 套件回答不了的问题：那些用例到底压没压在这段逻辑上。
 # 判据改坏了而 gate 全绿，说明这段逻辑没有用例钉住——复核时靠人逐个试出来过两次，这里把它变成回归。
@@ -17,6 +18,11 @@ GATE_SRC=$(cd "$GATE_SRC" && pwd -P)
 [ -f "$GATE_SRC/revert-gate.py" ] || die "找不到闸门脚本：$GATE_SRC"
 GATE_RUN=$REPO_ROOT/tools/tests/gate/run.sh
 [ -f "$GATE_RUN" ] || die "找不到 gate 套件：$GATE_RUN"
+ROLES_SRC=$REPO_ROOT/plugins/bjj-setup-agent/skills/team-roles/template
+ROLES_SRC=$(cd "$ROLES_SRC" && pwd -P)
+[ -f "$ROLES_SRC/githooks/team-roles-gate.py" ] || die "找不到团队角色闸门：$ROLES_SRC"
+ROLES_RUN=$REPO_ROOT/tools/tests/roles/run.sh
+[ -f "$ROLES_RUN" ] || die "找不到 roles 套件：$ROLES_RUN"
 
 SNAP_BEFORE=$(repo_snapshot)
 make_tmp
@@ -319,8 +325,9 @@ case_teeth_hook_script_remote_fallback() {
 
 register teeth_install_atomic
 case_teeth_install_atomic() {
-  teeth install.sh '    if [ -e "${target}" ] && ! grep -q '"'"'^# revert-gate hook entry'"'"' "${target}"; then' \
-    '    if false; then' -- install_existing_prepush_atomic
+  # 已有别人的 pre-push 时整体不装：去掉这项检查，reference-transaction 装上了、原 pre-push 也被分派入口覆盖
+  teeth install.sh '  if dispatch_conflict "${hooks}" pre-push; then' \
+    '  if false; then' -- install_existing_prepush_atomic
 }
 
 register teeth_install_flags_exclusive
@@ -483,6 +490,568 @@ register teeth_install_repo_root
 case_teeth_install_repo_root() {
   # 仓库根要用 --show-toplevel 取，不能当成当前目录：从子目录执行照样要装得上
   teeth install.sh 'root=$(git rev-parse --show-toplevel)' 'root=$(pwd)' -- install_from_subdir
+}
+
+# ---------------------------------------------------------------------------
+# 团队角色闸门（plugins/bjj-setup-agent/skills/team-roles/template/）：同样逐处改坏，确认指定的 roles 用例会 FAIL。
+# 文件路径相对 template 目录（githooks/team-roles-gate.py 等）；roles 套件经 ROLES_TEMPLATE_DIR 测改坏的副本。
+
+copy_roles() {
+  local m=$CASE_DIR/roles-template
+  mkdir -p "$m"
+  cp -pR "$ROLES_SRC/." "$m/"
+  echo "$m"
+}
+
+run_roles() { # run_roles <template 目录> <roles 用例>...
+  local dir=$1
+  shift
+  try env ROLES_TEMPLATE_DIR="$dir" TEST_JOBS=1 bash "$ROLES_RUN" "$@"
+}
+
+# 默认对照：改产品经理的行那条主路径，下面多数变异不碰它；碰它的自己换一条。
+ROLES_CONTROL_CASE=block_edit_pm_line
+
+# 下面各条 teeth_roles_* 点名到的全部 roles 用例（含对照），作用同 BASELINE_CASES。
+BASELINE_ROLES_CASES=(
+  block_edit_pm_line
+  allow_edit_lower_or_unmarked
+  block_code_last_wins
+  block_pure_delete_trailer
+  allow_trailer_covers_commit
+  block_code_same_hunk_other_line
+  block_new_line_unmarked
+  allow_exempt_lines
+  allow_kept_lines
+  block_move_to_other_doc
+  block_standards_weights
+  allow_unmanaged_files
+  block_delete_whole_file
+  block_rename_cross_group
+  block_special_filenames
+  block_quoted_path
+  block_diff_prefix_configs
+  block_dash_dash_content
+  block_gitattributes_binary
+  block_merge_resolution
+  allow_merge_keep_both_sides
+  allow_merge_clean
+  block_merge_handmade
+  block_gate_files_need_top_trailer
+  block_config_deleted_in_range
+  config_from_parent_version
+  config_parent_missing_skip
+  config_parent_invalid_warns
+  config_custom
+  msg_header_and_hints
+  select_default_unpushed
+  select_prepush_new_branch
+  select_prepush_merged_published
+  select_prepush_delete_and_empty
+  select_prepush_unknown_remote_sha
+  select_prepush_remote_sha
+  block_prepush_base_remote_tip
+  allow_show_signature_config
+  check_config_lists_roles
+  check_config_missing_path_warns
+  check_config_errors
+  mark_existing_by_blame
+  precommit_marks_author_code
+  precommit_kept_lines_untouched
+  precommit_author_not_in_roster
+  precommit_unstaged_changes
+  precommit_skips_merge
+  precommit_non_markdown_untouched
+  precommit_crlf
+  precommit_autocrlf
+  hook_commit_only_paths
+  hook_commit_marks_and_passes
+  hook_commit_blocked
+  hook_commit_author_option
+  hook_commit_all_flag
+  hook_commit_gate_changed_in_index
+  hook_commit_merge_skipped
+  hook_commit_message_encoding
+  hook_no_python3_blocks
+  hook_push_blocked
+  hook_no_gate_script_allows
+  hook_gate_removed_in_push_still_checks
+  hook_multi_ref_old_gate
+  hook_dispatch_calls_all
+  hook_push_with_revert_gate
+  install_direct
+  install_foreign_prepush
+  install_injected_hookspath
+  install_hookspath_config
+  install_not_a_repo
+  install_linked_worktree
+  install_creates_hooks_dir
+  install_migrates_revert_entry
+)
+
+teeth_roles() { # teeth_roles <文件> <原文> <新文> -- <期望 FAIL 的 roles 用例>... [-- <对照用例>]
+  local file=$1 old=$2 new=$3 dir control=$ROLES_CONTROL_CASE expected=()
+  shift 3
+  [ "${1:-}" = -- ] || fail "teeth_roles 的用例名前要有 --"
+  shift
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    expected+=("$1")
+    shift
+  done
+  [ ${#expected[@]} -gt 0 ] || fail "teeth_roles 必须点名期望 FAIL 的 roles 用例"
+  [ "${1:-}" != -- ] || control=$2
+  for c in "${expected[@]}" "$control"; do
+    case " ${BASELINE_ROLES_CASES[*]} " in
+      *" $c "*) ;;
+      *) fail "$c 不在 BASELINE_ROLES_CASES 里：点名的用例要同时登记进去，否则没人验证它本来是绿的" ;;
+    esac
+  done
+  dir=$(copy_roles)
+  "$T/bin/mut" "$dir/$file" "$old" "$new"
+  run_roles "$dir" "${expected[@]}" "$control"
+  expect_cases_fail "${expected[@]}" -- "$control"
+}
+
+RG=githooks/team-roles-gate.py
+RH=githooks/team-roles-hook.sh
+RI=githooks/team-roles-install.sh
+
+register baseline_roles_unmutated
+case_baseline_roles_unmutated() {
+  local dir
+  dir=$(copy_roles)
+  run_roles "$dir" "${BASELINE_ROLES_CASES[@]}"
+  expect_rc 0 "未改坏的副本"
+}
+
+# 判定
+
+register teeth_roles_removed_code
+case_teeth_roles_removed_code() {
+  teeth_roles $RG '            if given < required:' '            if False:' -- block_edit_pm_line -- allow_unmanaged_files
+}
+
+register teeth_roles_unmarked_check
+case_teeth_roles_unmarked_check() {
+  teeth_roles $RG 'for h, _, line in fresh if config.code_level(line, h["group"]) is None]' 'for h, _, line in fresh if False]' \
+    -- block_new_line_unmarked -- allow_edit_lower_or_unmarked
+}
+
+register teeth_roles_code_last
+case_teeth_roles_code_last() {
+  teeth_roles $RG 'return self.level(self.role_of(found[-1]), group) if found else None' \
+    'return self.level(self.role_of(found[0]), group) if found else None' -- block_code_last_wins
+}
+
+register teeth_roles_trailer_given
+case_teeth_roles_trailer_given() {
+  teeth_roles $RG 'given = max([config.trailer_level(message, g)] + ' 'given = max([1] + ' -- block_pure_delete_trailer allow_trailer_covers_commit
+}
+
+register teeth_roles_trailer_anchor
+case_teeth_roles_trailer_anchor() {
+  teeth_roles $RG 'r"^" + name_pattern(self.trailer)' 'name_pattern(self.trailer)' -- block_pure_delete_trailer
+}
+
+register teeth_roles_code_min
+case_teeth_roles_code_min() {
+  # 一处改动取新写的带代号行里最低的
+  teeth_roles $RG '([min(levels)] if levels else [])' '([max(levels)] if levels else [])' -- block_code_same_hunk_other_line
+}
+
+register teeth_roles_kept
+case_teeth_roles_kept() {
+  teeth_roles $RG '    return removed & added' '    return set()' -- allow_kept_lines precommit_kept_lines_untouched
+}
+
+register teeth_roles_kept_ascii
+case_teeth_roles_kept_ascii() {
+  teeth_roles $RG 'SPACE = re.compile(r"[ \t\n\v\f\r]+")' 'SPACE = re.compile(r"\s+")' -- allow_kept_lines
+}
+
+register teeth_roles_kept_group
+case_teeth_roles_kept_group() {
+  # 只在同组里认作保留：移到别组按删除算
+  teeth_roles $RG 'added.update((h["group"], normalized(line))' 'added.update((0, normalized(line))' -- block_move_to_other_doc
+}
+
+register teeth_roles_needs_code
+case_teeth_roles_needs_code() {
+  teeth_roles $RG 'result[number] = bool(has_content(line) and not HEADING.match(line) and not header and not setext)' \
+    'result[number] = has_content(line)' -- allow_exempt_lines precommit_marks_author_code
+}
+
+register teeth_roles_fence
+case_teeth_roles_fence() {
+  teeth_roles $RG '                fence = None
+            result[number] = False' '                pass
+            result[number] = False' -- allow_exempt_lines
+}
+
+register teeth_roles_table_header
+case_teeth_roles_table_header() {
+  teeth_roles $RG 'header = "|" in line and' 'header = False and' -- allow_exempt_lines
+}
+
+register teeth_roles_new_line_number
+case_teeth_roles_new_line_number() {
+  teeth_roles $RG 'if flags[h["file"]].get(h["new_start"] + index, has_content(line)):' \
+    'if flags[h["file"]].get(h["new_start"], has_content(line)):' -- allow_exempt_lines
+}
+
+register teeth_roles_group_level
+case_teeth_roles_group_level() {
+  # 组里没列出的角色按最低一级
+  teeth_roles $RG 'return len(group_roles) - group_roles.index(role_index) if role_index in group_roles else 1' \
+    'return len(self.roles) - role_index' -- block_standards_weights config_custom
+}
+
+register teeth_roles_delete_file
+case_teeth_roles_delete_file() {
+  teeth_roles $RG '            path = new_file or old_file' '            path = new_file' -- block_delete_whole_file
+}
+
+register teeth_roles_cross_group_rename
+case_teeth_roles_cross_group_rename() {
+  teeth_roles $RG 'if config.group_of(old) != config.group_of(new)' 'if False' -- block_rename_cross_group
+}
+
+register teeth_roles_unquote
+case_teeth_roles_unquote() {
+  teeth_roles $RG 'path = unquote(line[4:].rstrip("\t"))
+            new_file' 'path = line[4:].rstrip("\t")
+            new_file' -- block_quoted_path
+}
+
+register teeth_roles_path_tab
+case_teeth_roles_path_tab() {
+  teeth_roles $RG 'path = unquote(line[4:].rstrip("\t"))
+            new_file' 'path = unquote(line[4:])
+            new_file' -- block_special_filenames
+}
+
+register teeth_roles_diff_prefix
+case_teeth_roles_diff_prefix() {
+  teeth_roles $RG '"-U0",
+        "--src-prefix=a/", "--dst-prefix=b/"]' '"-U0"]' -- block_diff_prefix_configs
+}
+
+register teeth_roles_dash_content
+case_teeth_roles_dash_content() {
+  teeth_roles $RG '        if removed_left > 0 and line.startswith("-"):' '        if removed_left > 0 and line.startswith("-") and not line.startswith("--- "):' \
+    -- block_dash_dash_content
+}
+
+register teeth_roles_diff_text
+case_teeth_roles_diff_text() {
+  teeth_roles $RG '"--text", ' '' -- block_gitattributes_binary
+}
+
+register teeth_roles_no_merges
+case_teeth_roles_no_merges() {
+  teeth_roles $RG '*show, "--remerge-diff"]' '*show]' -- block_merge_resolution
+}
+
+register teeth_roles_merge_git_version
+case_teeth_roles_merge_git_version() {
+  teeth_roles $RG 'if merges and git_version() < (2, 36):' 'if merges and git_version() < (99, 0):' -- block_merge_resolution
+}
+
+register teeth_roles_merge_superseded
+case_teeth_roles_merge_superseded() {
+  teeth_roles $RG 'return key in base and any(key not in side for side in sides)' 'return False' -- allow_merge_keep_both_sides
+}
+
+# 闸门文件与基点
+
+register teeth_roles_gate_files
+case_teeth_roles_gate_files() {
+  teeth_roles $RG 'governance = gate_changed and 0 not in trailer_roles' 'governance = False' -- block_gate_files_need_top_trailer
+}
+
+register teeth_roles_parent_config
+case_teeth_roles_parent_config() {
+  teeth_roles $RG 'findings.judge(commit_change(sha, parents[sha], base))' 'findings.judge(commit_change(sha, parents[sha], sha))' \
+    -- config_from_parent_version config_parent_missing_skip
+}
+
+register teeth_roles_push_base
+case_teeth_roles_push_base() {
+  teeth_roles $RG 'base = (base_of(sha, set(parents),' 'base = (base_of(sha, set(),' -- block_config_deleted_in_range
+}
+
+register teeth_roles_config_error_skip
+case_teeth_roles_config_error_skip() {
+  teeth_roles $RG '        print(f"团队角色闸门：{base[:7]} 的 {CONFIG_FILE} 有误（{e}），跳过 {header()}。", file=sys.stderr)
+        return None' '        raise' -- config_parent_invalid_warns
+}
+
+register teeth_roles_prepush_remotes
+case_teeth_roles_prepush_remotes() {
+  teeth_roles $RG 'commits_in(local, "--not", *exclude, "--remotes", base=' 'commits_in(local, "--not", *exclude, base=' \
+    -- select_prepush_new_branch select_prepush_merged_published
+}
+
+register teeth_roles_prepush_exclude_remote_sha
+case_teeth_roles_prepush_exclude_remote_sha() {
+  teeth_roles $RG 'exclude = [remote] if not ZERO.match(remote)' 'exclude = [] if not ZERO.match(remote)' -- select_prepush_remote_sha
+}
+
+register teeth_roles_prepush_delete
+case_teeth_roles_prepush_delete() {
+  teeth_roles $RG 'if len(fields) < 4 or ZERO.match(fields[1]):' 'if len(fields) < 4:' -- select_prepush_delete_and_empty
+}
+
+register teeth_roles_prepush_unknown_remote
+case_teeth_roles_prepush_unknown_remote() {
+  teeth_roles $RG ' and git("cat-file", "-e", remote + "^{commit}", check=False) is not None' '' -- select_prepush_unknown_remote_sha
+}
+
+register teeth_roles_prepush_remote_tip
+case_teeth_roles_prepush_remote_tip() {
+  teeth_roles $RG 'base=exclude[0] if exclude else None' 'base=None' -- block_prepush_base_remote_tip
+}
+
+register teeth_roles_default_unpushed
+case_teeth_roles_default_unpushed() {
+  teeth_roles $RG 'commits_in("HEAD", "--not", "--remotes")' 'commits_in("HEAD")' -- select_default_unpushed
+}
+
+# 配置
+
+register teeth_roles_code_case
+case_teeth_roles_code_case() {
+  teeth_roles $RG 'self.code_re = re.compile(r"〔\s*(" + codes + r")\s*〕", re.I)' 'self.code_re = re.compile(r"〔(" + codes + r")〕")' \
+    -- block_edit_pm_line config_custom -- allow_edit_lower_or_unmarked
+}
+
+register teeth_roles_group_code_case
+case_teeth_roles_group_code_case() {
+  # documents 里的代号与 roles 里的代号不分大小写对上
+  teeth_roles $RG 'if not (isinstance(code, str) and code.lower() in lowered):' 'if not (isinstance(code, str) and code in self.codes):' -- config_custom
+}
+
+register teeth_roles_trailer_name
+case_teeth_roles_trailer_name() {
+  teeth_roles $RG 'codes + "|" + names + r")\s*$"' 'codes + r")\s*$"' -- block_pure_delete_trailer hook_commit_message_encoding
+}
+
+register teeth_roles_cell_order
+case_teeth_roles_cell_order() {
+  teeth_roles $RG 'for index, words in enumerate(self.matches[:-1]):' 'for index, words in reversed(list(enumerate(self.matches[:-1]))):' \
+    -- check_config_lists_roles
+}
+
+register teeth_roles_check_config_missing
+case_teeth_roles_check_config_missing() {
+  teeth_roles $RG '            if not os.path.exists(path):' '            if False:' -- check_config_missing_path_warns
+}
+
+register teeth_roles_config_code_unique
+case_teeth_roles_config_code_unique() {
+  teeth_roles $RG 'if code.lower() in (c.lower() for c in self.codes):' 'if code in self.codes:' -- check_config_errors
+}
+
+# 自动补代号与补标已有内容
+
+register teeth_roles_precommit_author_code
+case_teeth_roles_precommit_author_code() {
+  teeth_roles $RG '    code = config.codes[roster[author]]' '    code = config.codes[-1]' -- precommit_marks_author_code hook_commit_marks_and_passes
+}
+
+register teeth_roles_precommit_table_cell
+case_teeth_roles_precommit_table_cell() {
+  teeth_roles $RG 'if body.lstrip().startswith("|") and' 'if False and' -- precommit_marks_author_code mark_existing_by_blame
+}
+
+register teeth_roles_precommit_trailing_space
+case_teeth_roles_precommit_trailing_space() {
+  teeth_roles $RG '    return f"{body}〔{code}〕{tail}"' '    return f"{line}〔{code}〕"' -- precommit_marks_author_code mark_existing_by_blame
+}
+
+register teeth_roles_precommit_unstaged
+case_teeth_roles_precommit_unstaged() {
+  teeth_roles $RG ' or git("hash-object", "--", path, check=False) != old_blob + "\n":' ' or False:' -- precommit_unstaged_changes
+}
+
+register teeth_roles_markdown_only
+case_teeth_roles_markdown_only() {
+  teeth_roles $RG ' and path.lower().endswith(MARKDOWN)) or path == p:' ') or path == p:' -- precommit_non_markdown_untouched
+}
+
+register teeth_roles_binary_skip
+case_teeth_roles_binary_skip() {
+  teeth_roles $RG '    if "\0" in text:
+        return None' '    if False:
+        return None' -- precommit_non_markdown_untouched
+}
+
+register teeth_roles_add_code_cr
+case_teeth_roles_add_code_cr() {
+  teeth_roles $RG 'body = line.rstrip(" \t\r")' 'body = line.rstrip(" \t")' -- precommit_crlf
+}
+
+register teeth_roles_precommit_clean_filter
+case_teeth_roles_precommit_clean_filter() {
+  teeth_roles $RG 'git("hash-object", "--", path, check=False)' 'git("hash-object", "--no-filters", "--", path, check=False)' -- precommit_autocrlf
+}
+
+register teeth_roles_precommit_worktree
+case_teeth_roles_precommit_worktree() {
+  teeth_roles $RG '    git("checkout-index", "-f", "--", path)' '    pass' -- precommit_marks_author_code precommit_autocrlf
+}
+
+register teeth_roles_precommit_only_paths
+case_teeth_roles_precommit_only_paths() {
+  teeth_roles $RG '.startswith("next-index")' '.startswith("no-such-index")' -- hook_commit_only_paths
+}
+
+register teeth_roles_precommit_roster
+case_teeth_roles_precommit_roster() {
+  teeth_roles $RG '    if author not in roster:' '    if False:' -- precommit_author_not_in_roster
+}
+
+register teeth_roles_precommit_merge
+case_teeth_roles_precommit_merge() {
+  teeth_roles $RG 'def mark_staged():
+    """pre-commit 模式：给暂存区里新写、没带代号的行补上提交者在名单上的角色代号。补不上的留给 commit-msg 那一道报。"""
+    if git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False) is not None:' 'def mark_staged():
+    if False:' -- precommit_skips_merge
+}
+
+register teeth_roles_commit_author
+case_teeth_roles_commit_author() {
+  teeth_roles $RG 'ident = git("var", "GIT_AUTHOR_IDENT")' 'ident = git("var", "GIT_COMMITTER_IDENT")' -- hook_commit_author_option
+}
+
+register teeth_roles_commit_merge
+case_teeth_roles_commit_merge() {
+  teeth_roles $RG '    """commit-msg 模式：检查暂存区相对 HEAD 的改动与正在写的提交信息。正在提交的 merge 不在这里查（拿不到自动合并的结果），推送前那一道查。"""
+    if git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False) is not None:' '    if False:' -- hook_commit_merge_skipped
+}
+
+register teeth_roles_commit_encoding
+case_teeth_roles_commit_encoding() {
+  teeth_roles $RG '.strip() or "utf-8"' '.strip() and "utf-8" or "utf-8"' -- hook_commit_message_encoding
+}
+
+register teeth_roles_mark_existing_lowest
+case_teeth_roles_mark_existing_lowest() {
+  teeth_roles $RG 'if role is None or config.level(role, group) == 1:' 'if role is None:' -- mark_existing_by_blame
+}
+
+register teeth_roles_mark_existing_mailmap
+case_teeth_roles_mark_existing_mailmap() {
+  teeth_roles $RG '"--format=%H %ae"' '"--format=%H %aE"' -- mark_existing_by_blame
+}
+
+register teeth_roles_label
+case_teeth_roles_label() {
+  teeth_roles $RG 'return f"{self.roles[role]}（〔{self.codes[role]}〕）"' 'return self.roles[role]' -- block_edit_pm_line -- allow_unmanaged_files
+}
+
+# hook 入口
+
+register teeth_roles_hook_no_python
+case_teeth_roles_hook_no_python() {
+  # 找不到 python3 时拦下推送（放行等于不检查）
+  teeth_roles $RH '已拦下推送。请在能找到 python3 的终端里推送。" >&2
+  exit 1' '已拦下推送。请在能找到 python3 的终端里推送。" >&2
+  exit 0' -- hook_no_python3_blocks -- hook_push_blocked
+}
+
+register teeth_roles_hook_no_gate
+case_teeth_roles_hook_no_gate() {
+  teeth_roles $RH '[ -n "${base}" ] || base=$(base_of "${local}") || continue' '[ -n "${base}" ] || base=$(base_of "${local}") || exit 1' \
+    -- hook_no_gate_script_allows -- hook_push_blocked
+}
+
+register teeth_roles_gate_from_base
+case_teeth_roles_gate_from_base() {
+  teeth_roles $RH 'blob=$(git rev-parse -q --verify "${base}:.githooks/team-roles-gate.py" 2>/dev/null) || continue' \
+    'blob=$(git rev-parse -q --verify "${local}:.githooks/team-roles-gate.py" 2>/dev/null) || continue' \
+    -- hook_gate_removed_in_push_still_checks
+}
+
+register teeth_roles_commit_gate_from_base
+case_teeth_roles_commit_gate_from_base() {
+  teeth_roles $RH 'blob=$(git rev-parse -q --verify "${base}:.githooks/team-roles-gate.py" 2>/dev/null) || blob=' \
+    'blob=$(git hash-object -w .githooks/team-roles-gate.py) || blob=' -- hook_commit_gate_changed_in_index
+}
+
+register teeth_roles_hook_per_ref
+case_teeth_roles_hook_per_ref() {
+  teeth_roles $RH '--pre-push || status=1' '--pre-push && exit 0 || status=1' -- hook_multi_ref_old_gate -- hook_push_blocked
+}
+
+register teeth_roles_hook_precommit
+case_teeth_roles_hook_precommit() {
+  teeth_roles $RH '      run_gate "${blob}" "" --pre-commit' '      :' -- hook_commit_marks_and_passes -- hook_push_blocked
+}
+
+register teeth_roles_install_precommit
+case_teeth_roles_install_precommit() {
+  teeth_roles $RI 'for hook in pre-push commit-msg pre-commit; do' 'for hook in pre-push commit-msg; do' \
+    -- install_direct hook_commit_marks_and_passes -- hook_push_blocked
+}
+
+register teeth_roles_install_conflict
+case_teeth_roles_install_conflict() {
+  teeth_roles $RI 'if dispatch_conflict "${hooks}" "${hook}"; then' 'if false; then' \
+    -- install_foreign_prepush -- install_direct
+}
+
+register teeth_roles_install_hookspath_scope
+case_teeth_roles_install_hookspath_scope() {
+  teeth_roles $RI 'hookspath=$(env -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS git config core.hooksPath || true)' \
+    'hookspath=$(git config core.hooksPath || true)' -- install_injected_hookspath -- install_direct
+}
+
+register teeth_roles_install_hookspath
+case_teeth_roles_install_hookspath() {
+  teeth_roles $RI 'if [ -n "${hookspath}" ]; then' 'if false; then' -- install_hookspath_config -- install_direct
+}
+
+register teeth_roles_install_not_repo
+case_teeth_roles_install_not_repo() {
+  teeth_roles $RI 'root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0' \
+    'root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 1' -- install_not_a_repo -- install_direct
+}
+
+register teeth_roles_install_common_dir
+case_teeth_roles_install_common_dir() {
+  teeth_roles $RI 'common=$(git rev-parse --git-common-dir)' 'common=$(git rev-parse --git-dir)' \
+    -- install_linked_worktree -- install_direct
+}
+
+register teeth_roles_install_mkdir
+case_teeth_roles_install_mkdir() {
+  teeth_roles $RI '  mkdir -p "${_hook}.d"' '  mkdir "${_hook}.d"' -- install_creates_hooks_dir -- install_direct
+}
+
+register teeth_roles_dispatch_migrate
+case_teeth_roles_dispatch_migrate() {
+  teeth_roles $RI '    cp "${_hook}" "${_hook}.d/revert-gate"' '    :' -- install_migrates_revert_entry -- install_direct
+}
+
+register teeth_roles_dispatch_revert_marker
+case_teeth_roles_dispatch_revert_marker() {
+  # 回退闸门直接装的入口不算冲突
+  teeth_roles $RI "! grep -q -e '^# githooks dispatcher entry' -e '^# revert-gate hook entry' \"\$1/\$2\"" \
+    "! grep -q -e '^# githooks dispatcher entry' \"\$1/\$2\"" -- install_migrates_revert_entry -- install_direct
+}
+
+register teeth_roles_dispatch_status
+case_teeth_roles_dispatch_status() {
+  # 任一入口拒绝即拒绝
+  teeth_roles $RI 'exit "${status}"' 'exit 0' -- hook_dispatch_calls_all hook_push_with_revert_gate -- install_direct
+}
+
+register teeth_roles_dispatch_stdin
+case_teeth_roles_dispatch_stdin() {
+  # stdin 原样转给每个入口
+  teeth_roles $RI '    printf '"'"'%s\n'"'"' "${input}" | sh "${entry}" "${0##*/}" "$@" || status=1' \
+    '    sh "${entry}" "${0##*/}" "$@" </dev/null || status=1' -- hook_dispatch_calls_all hook_push_blocked -- install_direct
 }
 
 # ---------------------------------------------------------------------------

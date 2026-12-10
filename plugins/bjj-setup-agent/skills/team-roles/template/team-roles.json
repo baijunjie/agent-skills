@@ -1,0 +1,13 @@
+{
+  "roster": "docs/team.md",
+  "roles": [
+    { "name": "产品经理", "code": "PM", "match": ["产品经理"] },
+    { "name": "项目 leader", "code": "TL", "match": ["leader"] },
+    { "name": "开发担当", "code": "DEV" }
+  ],
+  "documents": [
+    { "paths": ["docs/product/"], "roles": ["PM", "TL", "DEV"] },
+    { "paths": ["docs/standards/"], "roles": ["TL", "DEV"] }
+  ],
+  "trailer": "决策来源"
+}

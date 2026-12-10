@@ -6,9 +6,10 @@
 
 | 套件 | 改了这些必跑 | 测什么 |
 |---|---|---|
-| `gate/` | `plugins/bjj-setup-git/skills/revert-gate/template/githooks/` | 回退闸门：本地一层（reference-transaction）、pre-push 的受守护分支一层与 PR 一层、两个预检 `revert-gate.py check` / `check-pr`、切出点判据、`install.sh`（含不写常驻守护分支的 `--pr-only`） |
+| `gate/` | `plugins/bjj-setup-git/skills/revert-gate/template/githooks/`、`tools/installer/fragments/githooks-dispatcher.md` | 回退闸门：本地一层（reference-transaction）、pre-push 的受守护分支一层与 PR 一层、两个预检 `revert-gate.py check` / `check-pr`、切出点判据、`install.sh`（含不写常驻守护分支的 `--pr-only`；pre-push 经共用的分派入口装成 `pre-push.d/revert-gate`，含从旧布局升级） |
+| `roles/` | `plugins/bjj-setup-agent/skills/team-roles/template/`、`tools/installer/templates/bjj-setup-agent/team-roles/`、`tools/installer/fragments/githooks-dispatcher.md`、`plugins/bjj-setup-git/skills/revert-gate/template/githooks/install.sh` | 团队角色闸门：出处代号的判定（删改带代号的行、新写的行要带代号与豁免的行、同一处改动取最低代号、出处声明、改动前后相同的行、文档组权重），整份文件、跨组改名与特殊文件名，diff 配置，merge（解冲突的取舍、两侧都保留与 diff3、干净 merge、手造 merge），闸门文件要最高角色的声明，配置按基点读，默认模式 / 范围 / `--pre-push` 的提交选择，`--pre-commit` 补代号（表格、硬换行、CRLF 与 `core.autocrlf`、移动的行与非 Markdown、二进制文件不补、不在名单上、有未暂存改动、merge 中、`git commit <路径>`），`--commit-msg` 模式，`--mark-existing` 按 blame 补代号，`--check-config`；`team-roles-install.sh`、hook 入口与共用的分派入口（三个 hook、与回退闸门先后安装、stdin 转发、任一拒绝即拒绝、多 ref 推送各用自己基点上的闸门、找不到 python3 时拦下） |
 | `flow/` | `plugins/bjj-setup-git/scripts/flow/` | 流程脚本 `flow-*.sh`：记录目标分支与切出点（含本 clone 没接上回退闸门时的提示）、在原基点压平与核对（含出错退回、`Reverts:` 行检查）、推送前识别远端别人的提交与自己的改写、对齐后搬分支（含冲突续跑）、清理前提；每条用例在系统里有的 sh、dash、bash 下各跑一次 |
-| `mutation/` | `plugins/bjj-setup-git/skills/revert-gate/template/githooks/`、`tools/tests/gate/run.sh`（改用例名会让点名落空） | 闸门判据的变异测试：逐处改坏判据，确认指定的 gate 用例会 FAIL——回答「那些用例到底压没压在这段逻辑上」 |
+| `mutation/` | `plugins/bjj-setup-git/skills/revert-gate/template/githooks/`、`plugins/bjj-setup-agent/skills/team-roles/template/githooks/`、`tools/tests/gate/run.sh`、`tools/tests/roles/run.sh`（改用例名会让点名落空） | 闸门判据的变异测试：逐处改坏判据，确认指定的 gate 用例（回退闸门，`teeth_*`）或 roles 用例（团队角色闸门，`teeth_roles_*`）会 FAIL——回答「那些用例到底压没压在这段逻辑上」 |
 | `build/` | `tools/installer/` 下的一切（`build.py`、源文件、模板源文件、片段），安装器的 `template/` 与 `agents/openai.yaml` | 安装器构建：基线（构建、`--check`、生成物 frontmatter）、`--check` 的比对（含模板生成物），以及每一类校验的变异用例 |
 | `scripts/` | `plugins/bjj-setup-agent/scripts/`、`tools/installer/fragments/project-root.md` | 三个渲染脚本（含其中两个共用的 `markdown_headings.py`），与 `project-root` 那行 shell 在 bash / zsh / sh / dash 下的行为 |
 | `manifest/` | `plugins/` 下的任何文件（内容有变化就牵涉版本号）、两个 marketplace、`tools/tests/manifest/` | `check.py` 的每一项校验各有变异用例，并对真实仓库跑一遍：三份 manifest 的 `version`、`description` 一致，两个 marketplace 登记全部 plugin、`.claude-plugin/marketplace.json` 的 `description` 与 manifest 一致，`interface` 文案非空，相对 `origin/main` 版本只升一次（本地没有 `origin/main` 时该项 SKIP）；不校验的项见 `check.py` 模块 docstring |
@@ -22,6 +23,7 @@ bash tools/tests/run.sh                 # 全部套件
 bash tools/tests/gate/run.sh            # 只跑闸门套件
 bash tools/tests/gate/run.sh -v block_wrong_squash allow_git_revert   # 按名选跑，-v 打印每条命令与闸门输出
 GATE_TEMPLATE_DIR=/path/to/githooks bash tools/tests/gate/run.sh      # 测另一份闸门（如改坏的副本）
+ROLES_TEMPLATE_DIR=/path/to/template bash tools/tests/roles/run.sh     # 测另一份团队角色闸门（template 目录，含 githooks/ 与 team-roles.json）
 TEST_JOBS=1 bash tools/tests/gate/run.sh                               # 退回串行（排查用例间干扰时用）
 BUILD_PY=/path/to/build.py bash tools/tests/build/run.sh               # 测另一份 build.py
 SCRIPTS_DIR=/path/to/scripts bash tools/tests/scripts/run.sh           # 测另一份渲染脚本目录
@@ -31,7 +33,7 @@ MANIFEST_CHECK=/path/to/check.py bash tools/tests/manifest/run.sh     # 测另�
 FLOW_TEMPLATE_DIR=/path/to/flow bash tools/tests/flow/run.sh           # 测另一份流程脚本
 ```
 
-各套件的入口、输出格式、`-v` 与按名选跑都相同。用例默认并行跑 4 条（每条各用各的临时目录，互不相干），`TEST_JOBS=1` 退回串行、`TEST_JOBS=8` 开大；全套约 3 分钟，其中 mutation 约 70 秒、gate 约 40 秒。
+各套件的入口、输出格式、`-v` 与按名选跑都相同。用例默认并行跑 4 条（每条各用各的临时目录，互不相干），`TEST_JOBS=1` 退回串行、`TEST_JOBS=8` 开大；全套约 3 分半，其中 mutation 约 100 秒、gate 约 40 秒、roles 约 25 秒。
 
 每个用例输出一行 `PASS <名字>` 或 `FAIL <名字>: <原因>`（失败时附日志末尾），任一失败退出码为 1。
 最后一行 `repo_untouched` 比较运行前后真实仓库的 `HEAD`、`status --porcelain`、全部 ref 与本地配置；
@@ -109,6 +111,19 @@ case_block_something() {
 - `mut` 报「出现 0 次」是闸门改写后锚点失效了：**重新对锚点**，不是删掉这条 teeth，也不是放宽唯一性检查。
   锚点优先挑这条判据独有的短标识符（`busy_branches()`、`rename_sources(`、`forkPoint`），少用跨行的实参表。
 - 这个套件不认 `GATE_TEMPLATE_DIR`：锚点钉死在仓库这份闸门的字面文本上，指向别处会逐条报「出现 0 次」。
+- 团队角色闸门照同样的写法：`teeth_roles <相对 template 目录的文件> <原文> <新文> -- <roles 用例>... [-- <对照>]`，
+  经 `ROLES_TEMPLATE_DIR` 跑 roles 套件；默认对照 `block_edit_pm_line`，点名的用例登记进 `BASELINE_ROLES_CASES`，
+  由 `baseline_roles_unmutated` 整批验证。
+
+### roles 套件
+
+- 夹具：`fixture`（名单上有产品经理、leader 与默认作者，看板 `$DOC` 与规范 `$CODE_DOC` 的各行带不同的出处代号）、
+  `custom_fixture`（换了代号与出处声明键的配置）、`pushed_fixture`（接上远端）、`push_fixture`（接上远端并装好 hook 入口）；
+  `P` 仓库、`BASE` 起点、`FILE` 被改的文档。
+- `change <退出码> <说明> <内容> [<提交信息段>...]` 回到 `BASE`、以默认作者不经 hook 提交一次改动再查 `BASE..HEAD`（`attempt` 只做不判）；
+  `precommit <邮箱>` 以该作者跑 `--pre-commit`；`commit_hooked` 经 hook 真实提交；`gate`、`with_input` 直接调闸门。
+- 命名：`block_*` / `allow_*` 判定与放行、`msg_*` 报错文案、`select_*` 提交选择、`config_*` 配置、`check_*` `--check-config` 与出错、
+  `precommit_*` 补代号、`mark_existing_*` 补标已有内容、`install_*` 安装脚本、`hook_*` hook 入口与分派入口、`edge_*` 已知边界。
 
 ### build 套件
 

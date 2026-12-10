@@ -120,8 +120,8 @@ codex plugin add bjj-batch-setup@bjj-agent-skills
 
 ### `bjj-setup-agent` — 安装 agent 的开发工作方式
 
-把 agent 的开发工作方式（子代理分派、输出风格、项目工作流、改动检查、单元测试、UI 状态 gallery、项目文档、开发计划与 bug 工单）装进项目或用户级配置。
-九个安装器各自独立安装；`workflow` 只编排已装进项目的专职 skill（`docs`、`unit-test`、`gallery`、`change-check` 装出的），宜最后装，增删这些 skill 后需重跑。
+把 agent 的开发工作方式（子代理分派、输出风格、项目工作流、改动检查、单元测试、UI 状态 gallery、项目文档、开发计划与 bug 工单、团队角色与决策归属）装进项目或用户级配置。
+十个安装器各自独立安装；`workflow` 只编排已装进项目的专职 skill（`docs`、`unit-test`、`gallery`、`change-check` 装出的），宜最后装，增删这些 skill 后需重跑。
 
 | Skill | 说明 | 作用域 | 触发方式 |
 |-------|------|--------|----------|
@@ -132,6 +132,7 @@ codex plugin add bjj-batch-setup@bjj-agent-skills
 | `bjj-setup-agent:plan` | 把方案按里程碑写成开发计划文档并按序执行 | 项目级（默认）+ 用户级 | 手动 |
 | `bjj-setup-agent:report-style` | 简洁的回答风格 `Concise+`，安装时选回答语言：Claude Code 装成输出风格，Codex 写进 `AGENTS.md` 并在 `config.toml` 开启提问工具 | 项目级（默认）+ 用户级 | 手动 |
 | `bjj-setup-agent:subagents` | 把何时、如何分派子代理的规则写进指令文件，并装四个按难度分档的通用子代理 | 项目级（默认）+ 用户级 | 手动 |
+| `bjj-setup-agent:team-roles` | 产品文档、开发规范等受管文档里每条内容在行里标出处代号（如〔PM〕），改带代号的内容要有不低于它的出处，agent 改前逐条确认来源；装提交时自动补代号、提交时与推送前检查出处的团队角色闸门，与回退闸门共用 pre-push 分派入口 | 项目级 | 手动 |
 | `bjj-setup-agent:unit-test` | 沿用项目现有的测试框架为改动补单元测试、只跑受影响的测试；装 `test-writer` 子代理 | 项目级 | 手动 |
 | `bjj-setup-agent:workflow` | 在指令文件里写入「工作流」一节，按已装的专职 skill 编排开工前与交付前的步骤 | 项目级 | 手动 |
 

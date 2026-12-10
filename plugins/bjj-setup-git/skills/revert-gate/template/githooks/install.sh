@@ -8,8 +8,48 @@
 # （配置文件里设了 core.hooksPath、在那套体系里调用 .githooks/hook.sh）的 clone。
 # --pr-only：只装 hook，不读 .githooks/branches、不碰 revert-gate.branch，用于不要常驻守护分支的 clone
 # （那里没有常驻守护分支，闸门靠各分支记的 PR 目标分支触发）；与 --branches-only 互斥，不接分支参数。
+# pre-push 经共用的分派入口调用：hooks/pre-push 是分派入口，闸门入口装在 hooks/pre-push.d/revert-gate，
+# 别的闸门（如团队角色闸门）的入口与它并列；reference-transaction 只有本闸门用，直接装。
 # 每个 clone 执行一次，可重复执行；所有 worktree 共用公共 hooks 目录。
 set -eu
+
+# —— 共用的 githooks 分派入口（各闸门安装脚本里这一段相同）——
+# hooks 目录里的 <hook 名> 是分派入口，依次调用 <hook 名>.d/ 下的各闸门入口。
+# dispatch_conflict <hooks 目录> <hook 名>：该 hook 已被别的东西占用（不是分派入口、也不是回退闸门直接装的入口）时返回 0。
+dispatch_conflict() {
+  [ -e "$1/$2" ] || return 1
+  ! grep -q -e '^# githooks dispatcher entry' -e '^# revert-gate hook entry' "$1/$2"
+}
+# dispatch_install <hooks 目录> <hook 名> <入口名> <入口脚本>：把 hook 写成分派入口，入口脚本复制成 <hook 名>.d/<入口名>。
+# hook 原来是回退闸门直接装的入口时，先把它挪进 <hook 名>.d/revert-gate，不丢掉它。任一步失败返回非零。
+dispatch_install() {
+  _hook="$1/$2"
+  mkdir -p "${_hook}.d" || return 1
+  if [ -f "${_hook}" ] && grep -q '^# revert-gate hook entry' "${_hook}"; then
+    cp "${_hook}" "${_hook}.d/revert-gate" || return 1
+  fi
+  cp "$4" "${_hook}.d/$3" || return 1
+  cat >"${_hook}" <<'EOF_DISPATCH'
+#!/bin/sh
+# githooks dispatcher entry —— 这一行是分派入口的识别标志，改动时保留。
+# 依次调用同目录下 <hook 名>.d/ 里的各闸门入口（按文件名顺序），以 `sh <入口> <hook 名> <参数>...` 调用、
+# stdin 原样转给每一个；任一个非零退出就拒绝。由各闸门的安装脚本写出，内容相同，谁后装谁覆盖。
+input=$(cat)
+status=0
+for entry in "$0.d"/*; do
+  [ -f "${entry}" ] || continue
+  if [ -n "${input}" ]; then
+    printf '%s\n' "${input}" | sh "${entry}" "${0##*/}" "$@" || status=1
+  else
+    sh "${entry}" "${0##*/}" "$@" </dev/null || status=1
+  fi
+done
+exit "${status}"
+EOF_DISPATCH
+  [ $? -eq 0 ] || return 1
+  chmod +x "${_hook}"
+}
+# —— 共用的 githooks 分派入口到此为止 ——
 
 hooks_too=1
 branches_too=1
@@ -75,20 +115,20 @@ fi
 
 if [ "${hooks_too}" = 1 ]; then
   # 先查完再写：中途退出会留下装了一半的 hook 和没写的常驻守护分支。
-  for name in reference-transaction pre-push; do
-    target="${hooks}/${name}"
-    if [ -e "${target}" ] && ! grep -q '^# revert-gate hook entry' "${target}"; then
-      echo "${target} 已存在且不是闸门入口，什么都没装；请在其中调用 sh .githooks/hook.sh ${name} \"\$@\"。" >&2
-      exit 1
-    fi
-  done
+  target="${hooks}/reference-transaction"
+  if [ -e "${target}" ] && ! grep -q '^# revert-gate hook entry' "${target}"; then
+    echo "${target} 已存在且不是闸门入口，什么都没装；请在其中调用 sh .githooks/hook.sh reference-transaction \"\$@\"。" >&2
+    exit 1
+  fi
+  if dispatch_conflict "${hooks}" pre-push; then
+    echo "${hooks}/pre-push 已存在且不是闸门入口，什么都没装；请在其中调用 sh .githooks/hook.sh pre-push \"\$@\"。" >&2
+    exit 1
+  fi
 
   mkdir -p "${hooks}"
-  for name in reference-transaction pre-push; do
-    target="${hooks}/${name}"
-    cp "${root}/.githooks/hook.sh" "${target}"
-    chmod +x "${target}"
-  done
+  cp "${root}/.githooks/hook.sh" "${target}"
+  chmod +x "${target}"
+  dispatch_install "${hooks}" pre-push revert-gate "${root}/.githooks/hook.sh"
 fi
 
 if [ "${branches_too}" = 0 ]; then

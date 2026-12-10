@@ -1,7 +1,8 @@
 #!/bin/sh
 # revert-gate hook entry —— 这一行是闸门入口的识别标志，改动时保留。
 #
-# 回退闸门的 hook 入口。用法：以 reference-transaction / pre-push 的名字放进 hooks 目录，
+# 回退闸门的 hook 入口。用法：以 reference-transaction 的名字放进 hooks 目录；pre-push 由共用的分派入口
+# 以 `sh <本文件> pre-push "$@"` 调用（install.sh 把本文件装成 hooks/pre-push.d/revert-gate）；
 # 或由别的 hook 体系调用 `sh .githooks/hook.sh <reference-transaction|pre-push> "$@"`。
 #
 # 执行的是受守护分支上已提交的那份闸门脚本，而不是工作树里的文件：merge 先写工作树、最后才移动 ref，

@@ -29,6 +29,7 @@
       "Skill(bjj-setup-agent:plan)",
       "Skill(bjj-setup-agent:report-style)",
       "Skill(bjj-setup-agent:subagents)",
+      "Skill(bjj-setup-agent:team-roles)",
       "Skill(bjj-setup-agent:unit-test)",
       "Skill(bjj-setup-agent:workflow)",
       "Skill(bjj-setup-git:commit)",
