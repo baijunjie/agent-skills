@@ -5,12 +5,12 @@
 Markdown 文件（.md、.markdown）；含 NUL 字节的（二进制）不当文档看。规则：
 
 1. 出处代号写成「〔<代号>〕」，标在行里（一般在行末，表格写在最后一格里），代号对应 roles 里的角色；
-   代号的级别按所在文档组的 roles 换算，组里没列出的角色按该组最低一级算。一行有几个代号时认最后一个。
+   代号的级别按所在文档组自己的 roles 顺序换算（各组互不相干），组里没列出的角色按该组最低一级算。一行有几个代号时认最后一个。
 2. 受管文档里新写的、含文字的行都要带代号：标题行、表格表头、代码块（含围栏）里的行，以及不含字母或数字的行除外。
    改动前后去掉 ASCII 空白后相同的行（移动、改缩进、表格重新对齐）不是新写的，不要求，也不算删改。
 3. 删改带代号的行时，这处改动（同一 hunk）的出处 = max(新写的带代号行里最低的那个代号，提交信息里的「<trailer>: <代号>」)，
    都按所在文档组换算；不低于被删改行的代号才放行。不带代号的行谁都能改。
-4. 本闸门的配置与脚本（GATE_FILES）的改动要在提交信息里声明最高角色的出处。名单只用来在提交时自动补代号，不参与判定。
+4. 名单只用来在提交时自动补代号，不参与判定；本闸门的配置与脚本的改动不判定。
 5. 定级用的配置取自基点：推到远端已有的分支时是它的远端 sha，否则沿第一父提交往回第一个不在本次检查范围里的提交。
    基点里没有配置的提交（引入闸门之前的）不查；往回一直到根都在范围里时：经 hook 不查，手动按范围调用时退回各提交自己的父提交。
 6. merge 提交只查相对自动合并结果多出来的改动（git show --remerge-diff，要 git 2.36+，更旧的拦下）；
@@ -37,7 +37,6 @@ import sys
 import unicodedata
 
 CONFIG_FILE = ".githooks/team-roles.json"
-GATE_FILES = [CONFIG_FILE, ".githooks/team-roles-gate.py", ".githooks/team-roles-hook.sh", ".githooks/team-roles-install.sh"]
 ZERO = re.compile(r"^0+$")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # 只认 ASCII 空白：全角空格等算内容。
@@ -81,7 +80,8 @@ def name_pattern(name):
 class Config:
     """配置字段：
     roster     名单文档路径（只用来在提交时自动补代号）
-    roles      角色从高到低，[{"name": 名, "code": 出处代号, "match": [名单角色格里出现即算这个角色的词]}]；最后一个是兜底角色
+    roles      角色，[{"name": 名, "code": 出处代号, "match": [名单角色格里出现即算这个角色的词]}]；
+               对名单按顺序取第一个匹配的，最后一个是兜底角色、不写 match；顺序不代表级别
     documents  受管文档组，[{"paths": [以 / 结尾的是目录，否则是文件], "roles": [本组参与定级的角色代号，从高到低]}]
     trailer    提交信息里声明出处的 trailer 键，写成「<trailer>: <代号>」
     """
@@ -135,8 +135,8 @@ class Config:
                 if not (isinstance(code, str) and code.lower() in lowered):
                     raise ConfigError(f"documents 里的代号 {code} 不是 roles 里的代号")
             order = [lowered.index(c.lower()) for c in group_roles]
-            if order != sorted(order) or len(set(order)) != len(order):
-                raise ConfigError("documents 里每项的 roles 要按 roles 的顺序从高到低、不重复")
+            if len(set(order)) != len(order):
+                raise ConfigError("documents 里每项的 roles 不能重复")
             self.groups.append(([p[2:] if p.startswith("./") else p for p in paths], order))
         codes = "|".join(re.escape(c) for c in sorted(self.codes, key=len, reverse=True))
         names = "|".join(name_pattern(n) for n in self.roles)
@@ -431,23 +431,16 @@ class Findings:
         self.hints = set()
 
     def judge(self, change):
-        """判定一处改动（见 Change）：base 取配置的提交；diff(paths, 改名选项)；changed(paths) 碰过的文件名；content(path) 改动后的全文。"""
+        """判定一处改动（见 Change）：base 取配置的提交；diff(paths, 改名选项)；content(path) 改动后的全文。"""
         config = load_config(change.base, change.header)
         if config is None:
             return
         hunks = managed_hunks(config, change.diff)
         unmarked, violations = (check_commit(hunks, change.message, config, change.content, change.superseded)
                                 if hunks else ([], []))
-        gate_changed = change.changed(GATE_FILES).split()
-        trailer_roles = [config.role_of(m) for m in config.trailer_re.findall(change.message)]
-        governance = gate_changed and 0 not in trailer_roles
-        if not unmarked and not violations and not governance:
+        if not unmarked and not violations:
             return
         print("\n" + change.header(), file=sys.stderr)
-        if governance:
-            self.problems += 1
-            self.hints.add(f"闸门的配置与脚本确由「{config.roles[0]}」决定时，在提交信息里加一行「{config.trailer}: {config.codes[0]}」。")
-            print(f"  {'、'.join(gate_changed)}: 闸门的配置与脚本要由「{config.roles[0]}」定，提交信息里没有它的出处声明", file=sys.stderr)
         for path, _, group in unmarked + [(v[0], v[1], v[4]) for v in violations]:
             self.hints.add(f"在新写的行里（一般在行末，表格写在最后一格里）标上出处代号「〔X〕」，{path} 可用的代号：{config.group_codes(group)}。")
         for path, line, group in unmarked:
@@ -510,7 +503,6 @@ def commit_change(sha, parents, base):
     return Change(
         base=base,
         diff=lambda paths, renames: git(*show, *DIFF, renames, sha, "--", *paths),
-        changed=lambda paths: git(*show, "--name-only", "--no-renames", sha, "--", *paths),
         content=lambda path: git("show", f"{sha}:{path}", check=False),
         superseded=superseded_in(parents) if len(parents) > 1 else None,
         message=git("show", "-s", "--format=%B", sha),
@@ -580,7 +572,6 @@ def report_staged(message_file):
     findings.judge(Change(
         base=base,
         diff=staged_diff(head),
-        changed=lambda paths: git("-c", "core.quotePath=false", "diff", "--cached", "--name-only", "--no-renames", head, "--", *paths),
         content=lambda path: git("show", f":{path}", check=False),
         superseded=None,
         message=message,

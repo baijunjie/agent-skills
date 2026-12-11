@@ -336,7 +336,7 @@ case_allow_unmanaged_files() {
   # 目录前缀相同的别的目录、受管目录下的非 Markdown、按文件列出的路径加了后缀的，都不受管
   fixture
   config_tweak "d['documents'][1]['paths'].append('docs/rules.md')"
-  commit_as "$P" "$ME" "config: add file" "$PM_TRAILER"
+  commit_as "$P" "$ME" "config: add file"
   BASE=$(sha "$P" HEAD)
   put "$P/docs/productx/a.md" '- 没标'
   put "$P/docs/standards/coding.md.bak" '- 没标'
@@ -432,7 +432,7 @@ case_block_special_filenames() {
   fixture
   config_tweak "d['documents'][1]['paths'].append('$f')"
   put "$P/$f" "$CODE_TEXT"
-  commit_as "$P" "$ME" "docs: add file" "$PM_TRAILER"
+  commit_as "$P" "$ME" "docs: add file"
   BASE=$(sha "$P" HEAD)
   FILE=$f
   change 1 "按文件配置的路径含空格" "${CODE_TEXT/"$CODE_TL"/- 命名用小驼峰〔DEV〕}"
@@ -607,25 +607,16 @@ case_block_merge_handmade() {
 # ---------------------------------------------------------------------------
 # 闸门的配置与脚本
 
-register block_gate_files_need_top_trailer
-case_block_gate_files_need_top_trailer() {
-  local f
-  for f in .githooks/team-roles.json .githooks/team-roles-gate.py .githooks/team-roles-hook.sh .githooks/team-roles-install.sh; do
-    fixture
-    printf '\n' >>"$P/$f"
-    commit_as "$P" "$ME" "chore: touch $f"
-    try gate "$P" "$BASE..HEAD"
-    expect_blocked "改 $f 没声明"
-    expect_out "$f: 闸门的配置与脚本要由「产品经理」定"
-    expect_out "在提交信息里加一行「决策来源: PM」"
-    git -C "$P" commit -q --amend --no-verify -m "chore: touch $f" -m "$LEADER_TRAILER"
-    try gate "$P" "$BASE..HEAD"
-    expect_blocked "声明 TL 不够：$f"
-    git -C "$P" commit -q --amend --no-verify -m "chore: touch $f" -m "$PM_TRAILER"
-    try gate "$P" "$BASE..HEAD"
-    expect_rc 0 "声明 PM：$f"
-    rm -rf "$P"
-  done
+register allow_gate_files_unchecked
+case_allow_gate_files_unchecked() {
+  # 闸门的配置与脚本的改动不判定
+  fixture
+  printf '\n' >>"$P/.githooks/team-roles.json"
+  printf '\n' >>"$P/.githooks/team-roles-gate.py"
+  commit_as "$P" "$ME" "chore: touch gate"
+  try gate "$P" "$BASE..HEAD"
+  expect_rc 0 "改闸门文件不用声明"
+  expect_eq "$OUT" "" "不输出任何东西"
 }
 
 register block_config_deleted_in_range
@@ -633,11 +624,11 @@ case_block_config_deleted_in_range() {
   # 先删配置、再改、再恢复，一起推：配置取自推送基点，照查
   fixture
   git -C "$P" rm -q .githooks/team-roles.json
-  commit_as "$P" "$ME" "chore: drop config" "$PM_TRAILER"
+  commit_as "$P" "$ME" "chore: drop config"
   printf '%s\n' "${BASE_TEXT/"$PM"/$PM_BAD}" >"$P/$DOC"
   commit_as "$P" "$ME" "docs: edit pm line"
   cp "$ROLES_SRC/team-roles.json" "$P/.githooks/team-roles.json"
-  commit_as "$P" "$ME" "chore: restore config" "$PM_TRAILER"
+  commit_as "$P" "$ME" "chore: restore config"
   try gate "$P" "$BASE..HEAD"
   expect_blocked "删配置绕过"
   expect_out "docs: edit pm line"
@@ -648,6 +639,18 @@ config_tweak() { # config_tweak <python 语句，d 为配置对象>
     "$P/.githooks/team-roles.json" "$1"
 }
 
+register config_group_order_independent
+case_config_group_order_independent() {
+  # 各组的 roles 顺序自成权重，与 roles 的顺序、别的组都无关
+  fixture
+  config_tweak 'd["documents"][0]["roles"]=["TL","PM","DEV"]'
+  commit_as "$P" "$ME" "chore: leader over pm in product"
+  BASE=$(sha "$P" HEAD)
+  change 0 "看板里 TL 高于 PM：TL 可以改 PM 的行" "${BASE_TEXT/"$PM"/- 经理决策：超时变橙〔TL〕}"
+  change 1 "PM 改不了 TL 的行" "${BASE_TEXT/"$LEADER"/- 老板决策：默认四列〔PM〕}"
+  expect_out "删改了「项目 leader（〔TL〕）」所定的内容，这处改动只有「产品经理（〔PM〕）」的出处"
+}
+
 register config_from_parent_version
 case_config_from_parent_version() {
   # 定级用基点的配置：同一提交里把产品经理降成最低也不影响本次判定，下一个提交起才生效
@@ -656,14 +659,14 @@ case_config_from_parent_version() {
   printf '%s\n' "${BASE_TEXT/"$PM"/${PM_BAD}〔DEV〕}" >"$P/$DOC"
   commit_as "$P" "$ME" "chore: demote pm and edit" "$PM_TRAILER"
   try gate "$P" "$BASE..HEAD"
-  expect_rc 0 "声明了 PM：配置与删改都放行"
+  expect_rc 0 "声明了 PM：删改放行"
   git -C "$P" commit -q --amend --no-verify -m "chore: demote pm and edit" -m "$LEADER_TRAILER"
   try gate "$P" "$BASE..HEAD"
   expect_blocked "同一提交里改的配置不参与判定"
   expect_out "删改了「产品经理（〔PM〕）」所定的内容"
   git -C "$P" reset -q --hard "$BASE"
   config_tweak 'd["documents"][0]["roles"]=["TL","DEV"]'
-  commit_as "$P" "$ME" "chore: demote pm" "$PM_TRAILER"
+  commit_as "$P" "$ME" "chore: demote pm"
   printf '%s\n' "${BASE_TEXT/"$PM"/- 再改〔DEV〕}" >"$P/$DOC"
   commit_as "$P" "$ME" "docs: edit under new config"
   try gate "$P" "HEAD~1..HEAD"
@@ -697,7 +700,7 @@ register config_parent_invalid_warns
 case_config_parent_invalid_warns() {
   fixture
   printf '{ broken\n' >"$P/.githooks/team-roles.json"
-  commit_as "$P" "$ME" "chore: break config" "$PM_TRAILER"
+  commit_as "$P" "$ME" "chore: break config"
   printf '%s\n' "${BASE_TEXT/"$PM"/$PM_BAD}" >"$P/$DOC"
   commit_as "$P" "$ME" "docs: violate under broken config"
   try gate "$P" "$BASE..HEAD"
@@ -1090,8 +1093,8 @@ case_check_config_errors() {
   bad_config "组里的代号不在 roles 里" "documents 里的代号 ARCH 不是 roles 里的代号"
   config_tweak 'd["documents"][0]["roles"][0]="产品经理"'
   bad_config "组里写角色名" "documents 里的代号 产品经理 不是 roles 里的代号"
-  config_tweak 'd["documents"][0]["roles"].reverse()'
-  bad_config "组里的角色顺序反了" "要按 roles 的顺序从高到低、不重复"
+  config_tweak 'd["documents"][0]["roles"].append("PM")'
+  bad_config "组里的代号重复" "documents 里每项的 roles 不能重复"
   config_tweak 'd["documents"][0]["paths"]=["docs/product"]'
   bad_config "目录没以 / 结尾" "目录要以 / 结尾"
   rm "$P/$TEAM"
@@ -1777,14 +1780,14 @@ case_hook_gate_removed_in_push_still_checks() {
   commit_as "$P" "$ME" "docs: violate"
   git -C "$P" branch v1
   git -C "$P" rm -q .githooks/team-roles-gate.py
-  commit_as "$P" "$ME" "chore: drop gate" "$PM_TRAILER"
+  commit_as "$P" "$ME" "chore: drop gate"
   try git -C "$P" push -q origin main
   expect_blocked "删掉闸门脚本"
   expect_out "docs: violate"
   git -C "$P" reset -q --hard v1
   printf 'import sys\nsys.exit(0)\n' >"$P/.githooks/team-roles-gate.py"
   git -C "$P" add .githooks/team-roles-gate.py
-  commit_as "$P" "$ME" "chore: stub gate" "$PM_TRAILER"
+  commit_as "$P" "$ME" "chore: stub gate"
   try git -C "$P" push -q origin main
   expect_blocked "换成空壳"
   git -C "$P" branch evil

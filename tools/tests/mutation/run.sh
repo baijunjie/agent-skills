@@ -537,9 +537,9 @@ BASELINE_ROLES_CASES=(
   allow_merge_keep_both_sides
   allow_merge_clean
   block_merge_handmade
-  block_gate_files_need_top_trailer
   block_config_deleted_in_range
   config_from_parent_version
+  config_group_order_independent
   config_parent_missing_skip
   config_parent_invalid_warns
   config_custom
@@ -764,9 +764,11 @@ case_teeth_roles_merge_superseded() {
 
 # 闸门文件与基点
 
-register teeth_roles_gate_files
-case_teeth_roles_gate_files() {
-  teeth_roles $RG 'governance = gate_changed and 0 not in trailer_roles' 'governance = False' -- block_gate_files_need_top_trailer
+register teeth_roles_group_order
+case_teeth_roles_group_order() {
+  # 各组顺序自成权重，不要求与 roles 的顺序一致
+  teeth_roles $RG '            if len(set(order)) != len(order):' '            if order != sorted(order) or len(set(order)) != len(order):' \
+    -- config_group_order_independent
 }
 
 register teeth_roles_parent_config
